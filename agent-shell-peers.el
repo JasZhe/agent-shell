@@ -48,7 +48,12 @@
          (agent-shell-unsubscribe :subscription token)))
      (run-at-time 0 nil #'agent-shell-peers--drain peer))
     ('prompt-ready (run-at-time 0 nil #'agent-shell-peers--drain peer))
-    ('clean-up (agent-shell-peers-unregister))))
+    ('clean-up (when (eq (map-elt agent-shell--state :peer-registration) peer)
+                 (agent-shell-peers-unregister)))
+    ((or 'session-selected 'init-session)
+     (when (and (eq (map-elt agent-shell--state :peer-registration) peer)
+                (not (agent-shell-peers--live-p peer)))
+       (agent-shell-peers-unregister)))))
 
 (defun agent-shell-peers--close (exchange)
   "Remove EXCHANGE and its queued messages."
@@ -144,8 +149,11 @@
                     (when (eq (map-elt item :phase) 'closed)
                       (agent-shell-peers--close exchange)))
                 (error
-                 (map-put! agent-shell--state :peer-literal-prompt nil)
-                 (map-put! agent-shell--state :peer-turn nil)
+                 ;; A consumed marker means submission might have reached the
+                 ;; agent, so retain peer-turn until the turn actually ends.
+                 (when (map-elt agent-shell--state :peer-literal-prompt)
+                   (map-put! agent-shell--state :peer-literal-prompt nil)
+                   (map-put! agent-shell--state :peer-turn nil))
                  (agent-shell-peers--close exchange)
                  (message "Peer delivery failed: %s" (error-message-string err)))))))))))
 

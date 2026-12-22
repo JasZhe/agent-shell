@@ -126,5 +126,30 @@
         (erase-buffer)
         (should (agent-shell-peers--ready-p peer))))))
 
+(ert-deftest agent-shell-peers-uncertain-submit-keeps-peer-turn-test ()
+  "A submission error after consumption retains peer-turn protection."
+  (with-temp-buffer
+    (setq major-mode 'agent-shell-mode)
+    (let* ((agent-shell--state (agent-shell--make-state :buffer (current-buffer)))
+           (peer (list (cons :buffer (current-buffer)) (cons :client 'client)
+                       (cons :session-id "s") (cons :queue nil)))
+           (exchange (list (cons :sender peer) (cons :recipient peer)
+                           (cons :deadline (+ (float-time) 60)) (cons :timer nil)))
+           (agent-shell-peers--registrations (list peer))
+           (agent-shell-peers--exchanges (list exchange)))
+      (map-put! agent-shell--state :client 'client)
+      (map-put! agent-shell--state :session '((:id . "s")))
+      (map-put! agent-shell--state :peer-registration peer)
+      (map-put! peer :queue (list (list (cons :exchange exchange)
+                                       (cons :prompt "message") (cons :phase 'delivered))))
+      (cl-letf (((symbol-function 'agent-shell-peers--ready-p) (lambda (_) t))
+                ((symbol-function 'agent-shell-insert)
+                 (lambda (&rest _)
+                   (map-put! agent-shell--state :peer-literal-prompt nil)
+                   (error "Uncertain send"))))
+        (agent-shell-peers--drain peer)
+        (should (eq (map-elt agent-shell--state :peer-turn) exchange))
+        (should-not agent-shell-peers--exchanges)))))
+
 (provide 'agent-shell-peers-tests)
 ;;; agent-shell-peers-tests.el ends here
