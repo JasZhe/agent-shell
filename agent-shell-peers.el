@@ -21,6 +21,9 @@
 (defvar agent-shell-peers--counter 0
   "Counter for peer exchange identifiers.")
 
+(defvar-local agent-shell-peers-unregister-hook nil
+  "Hook run when the current shell unregisters from peer communication.")
+
 (defun agent-shell-peers--live-p (peer)
   "Return non-nil when PEER still names its original session."
   (when-let* ((buffer (map-elt peer :buffer))
@@ -99,6 +102,7 @@
   "Unregister the current shell and discard its pending exchanges."
   (interactive)
   (when-let* ((peer (map-elt agent-shell--state :peer-registration)))
+    (run-hooks 'agent-shell-peers-unregister-hook)
     (unless (map-elt agent-shell--state :peer-turn)
       (when-let* ((token (map-elt peer :subscription)))
         (agent-shell-unsubscribe :subscription token)))
