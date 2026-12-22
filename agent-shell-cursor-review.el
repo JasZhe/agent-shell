@@ -9,6 +9,7 @@
 ;;; Code:
 
 (require 'agent-shell-review)
+(require 'json)
 (require 'map)
 (require 'seq)
 (require 'subr-x)
@@ -29,6 +30,35 @@
 (declare-function agent-shell-subscribe-to "agent-shell")
 (declare-function agent-shell-unsubscribe "agent-shell")
 (declare-function agent-shell--update-fragment "agent-shell")
+
+(defun agent-shell-cursor-review--parse-output (output)
+  "Decode a successful Cursor JSON OUTPUT into a review result.
+
+Return nil for incomplete, malformed or ambiguous output."
+  (condition-case nil
+      (let* ((outer (json-parse-string output :object-type 'alist :array-type 'list
+                                       :null-object nil :false-object :false))
+             (keys (mapcar #'car outer)))
+        (when (and (equal (map-elt outer 'type) "result")
+                   (equal (map-elt outer 'subtype) "success")
+                   (eq (map-elt outer 'is_error) :false)
+                   (= (length keys) (length (seq-uniq keys)))
+                   (stringp (map-elt outer 'result)))
+          (let* ((inner (json-parse-string (map-elt outer 'result) :object-type 'alist
+                                           :array-type 'list :null-object nil :false-object :false))
+                 (decision (map-elt inner 'decision))
+                 (reason (map-elt inner 'reason))
+                 (result (list (cons :decision (cdr (assoc decision '(("approve" . approve)
+                                                                        ("deny" . deny)
+                                                                        ("manual" . manual)))))
+                               (cons :reason reason))))
+            (when (and (proper-list-p inner)
+                       (= (length inner) 2)
+                       (= (seq-count (lambda (entry) (eq (car-safe entry) 'decision)) inner) 1)
+                       (= (seq-count (lambda (entry) (eq (car-safe entry) 'reason)) inner) 1)
+                       (agent-shell-review--valid-result-p result))
+              result))))
+    (error nil)))
 
 (defun agent-shell-cursor-review--extract (params session-id)
   "Extract a review snapshot from PARAMS for SESSION-ID.

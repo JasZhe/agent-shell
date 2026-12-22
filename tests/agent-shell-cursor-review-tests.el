@@ -21,6 +21,25 @@
     (should (equal (map-elt snapshot :command) "printf probe > /private/tmp/probe"))
     (should (equal (map-elt snapshot :tool-call-id) "call"))))
 
+(ert-deftest agent-shell-cursor-review-parse-output-test ()
+  "Only accept a single well-formed decision in a successful envelope."
+  (let ((prefix "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":")
+        (inner "{\"decision\":\"manual\",\"reason\":\"Unclear\"}"))
+    (should (equal (agent-shell-cursor-review--parse-output
+                    (concat prefix (json-serialize inner) "}"))
+                   '((:decision . manual) (:reason . "Unclear"))))
+    (dolist (invalid '("not JSON"
+                       "{\"decision\":\"manual\",\"decision\":\"approve\",\"reason\":\"x\"}"
+                       "{\"decision\":\"approve\",\"reason\":\"x\",\"extra\":1}"
+                       "{\"decision\":\"maybe\",\"reason\":\"x\"}"
+                       "{\"decision\":\"deny\",\"reason\":\"\"}"
+                       "{\"decision\":\"deny\",\"reason\":\"x\"} trailing"))
+      (should-not (agent-shell-cursor-review--parse-output
+                   (concat prefix (json-serialize invalid) "}"))))
+    (should-not (agent-shell-cursor-review--parse-output
+                 (concat "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":"
+                         (json-serialize inner) "}")))))
+
 (ert-deftest agent-shell-cursor-review-extract-rejects-ambiguous-test ()
   "Reject child sessions, unknown execution flags and missing raw input."
   (let ((params (copy-tree (agent-shell-cursor-review-tests--params))))
