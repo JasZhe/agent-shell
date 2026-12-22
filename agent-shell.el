@@ -1647,6 +1647,9 @@ through to `acp-make-client')."
         (cons :tool-calls nil)
         (cons :todos nil)
         (cons :subagents nil)
+        (cons :peer-registration nil)
+        (cons :peer-turn nil)
+        (cons :peer-literal-prompt nil)
         (cons :elicitations nil)
         (cons :available-commands nil)
         (cons :available-modes nil)
@@ -4623,7 +4626,9 @@ Clears STATE's `:expanded-activity-group'."
 
 (cl-defun agent-shell--on-request (&key state acp-request)
   "Handle incoming ACP-REQUEST using STATE."
-  (cond ((when-let* ((handler (map-nested-elt state '(:agent-config :request-handler))))
+  (cond ((when-let* (((not (and (map-elt state :peer-turn)
+                                (equal (map-elt acp-request 'method) "session/request_permission"))))
+                     (handler (map-nested-elt state '(:agent-config :request-handler))))
            (funcall handler `((:state . ,state) (:acp-request . ,acp-request)))))
         ((equal (map-elt acp-request 'method) "session/request_permission")
          (agent-shell--save-tool-call
@@ -4645,7 +4650,8 @@ Clears STATE's `:expanded-activity-group'."
                     (list (cons :diffs diffs)))))
          (let* ((tool-call-id (map-nested-elt acp-request '(params toolCall toolCallId)))
                 (permission-handled
-                 (and (functionp agent-shell-permission-responder-function)
+                 (and (not (map-elt state :peer-turn))
+                      (functionp agent-shell-permission-responder-function)
                       (funcall agent-shell-permission-responder-function
                                (list (cons :tool-call (map-nested-elt state (list :tool-calls tool-call-id)))
                                      (cons :options (agent-shell--make-permission-actions
@@ -10280,10 +10286,12 @@ the text:
   (acp-subscribe-to-requests
    :client (map-elt state :client)
    :on-request (lambda (acp-request)
-                 (unless (run-hook-with-args-until-success
-                          'agent-shell-incoming-request-functions
-                          `((:state . ,state)
-                            (:acp-request . ,acp-request)))
+                 (unless (and (not (and (map-elt state :peer-turn)
+                                        (equal (map-elt acp-request 'method) "session/request_permission")))
+                              (run-hook-with-args-until-success
+                               'agent-shell-incoming-request-functions
+                               `((:state . ,state)
+                                 (:acp-request . ,acp-request))))
                    (agent-shell--on-request :state state :acp-request acp-request)))))
 
 (defun agent-shell--parse-file-mentions (prompt)
@@ -10733,8 +10741,17 @@ reads the buffer's prompt capabilities."
 
 (cl-defun agent-shell--send-command (&key prompt shell-buffer)
   "Send PROMPT to agent using SHELL-BUFFER."
-  (let* ((expanded-prompt (agent-shell--expand-truncated-regions prompt))
-         (content-blocks (agent-shell--prompt-content-blocks expanded-prompt)))
+  (let* ((peer-prompt (map-elt agent-shell--state :peer-literal-prompt))
+         (expanded-prompt (if peer-prompt
+                              (progn
+                                (map-put! agent-shell--state :peer-literal-prompt nil)
+                                (unless (equal prompt peer-prompt)
+                                  (error "Peer prompt does not match the reserved message"))
+                                (substring-no-properties prompt))
+                            (agent-shell--expand-truncated-regions prompt)))
+         (content-blocks (if peer-prompt
+                             `[((type . "text") (text . ,expanded-prompt))]
+                           (agent-shell--prompt-content-blocks expanded-prompt))))
     (when agent-shell-show-busy-indicator
       (agent-shell-heartbeat-start
        :heartbeat (map-elt agent-shell--state :heartbeat)))
