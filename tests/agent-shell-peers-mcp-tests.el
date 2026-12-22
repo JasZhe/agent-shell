@@ -34,6 +34,18 @@
                      peer '((operation . "reply_peer")
                             (arguments (id . "q1") (message . "yes"))))))))
 
+(ert-deftest agent-shell-peers-mcp-duplicate-keys-rejected-test ()
+  "Request validation rejects duplicate JSON keys and unknown arguments."
+  (should-not (agent-shell-peers-mcp--check-allowed-keys
+               '((to . "a") (to . "b") (message . "hi"))
+               '(to message) nil))
+  (should-not (agent-shell-peers-mcp--check-allowed-keys
+               '((to . "a") (message . "hi") (extra . 1))
+               '(to message) '(mode)))
+  (should (agent-shell-peers-mcp--check-allowed-keys
+           '((to . "a") (message . "hi") (mode . "review"))
+           '(to message) '(mode attachments))))
+
 (ert-deftest agent-shell-peers-mcp-socket-authentication-test ()
   "The local endpoint rejects an incorrect credential and cleans up."
   (with-temp-buffer

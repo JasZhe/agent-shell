@@ -5,10 +5,11 @@ import asyncio
 import json
 import socket
 from pathlib import Path
+from typing import Any
 
 from mcp.server import MCPServer
 
-MAX_FRAME_BYTES = 65536
+MAX_FRAME_BYTES = 131072
 
 
 def request_peer_service(socket_path: str, credential_path: str, operation: str, arguments: dict) -> dict:
@@ -54,19 +55,46 @@ def make_server(socket_path: str, credential_path: str) -> MCPServer:
         return await call("list_peers", {})
 
     @server.tool()
-    async def ask_peer(to: str, message: str) -> dict:
-        """Queue a question for a named peer."""
-        return await call("ask_peer", {"to": to, "message": message})
+    async def ask_peer(
+        to: str,
+        message: str,
+        mode: str = "ask",
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> dict:
+        """Queue a question, review request, or bounded discussion for a named peer."""
+        arguments: dict[str, Any] = {"to": to, "message": message}
+        if mode != "ask":
+            arguments["mode"] = mode
+        if attachments is not None:
+            arguments["attachments"] = attachments
+        return await call("ask_peer", arguments)
 
     @server.tool()
-    async def reply_peer(id: str, message: str) -> dict:
-        """Reply to a question received from another peer."""
-        return await call("reply_peer", {"id": id, "message": message})
+    async def reply_peer(
+        id: str,
+        message: str,
+        continue_discussion: bool = False,
+        step: int | None = None,
+    ) -> dict:
+        """Reply to a question, review, or discussion message received from another peer."""
+        arguments: dict[str, Any] = {"id": id, "message": message}
+        if continue_discussion:
+            arguments["continue_discussion"] = True
+        if step is not None:
+            arguments["step"] = step
+        return await call("reply_peer", arguments)
 
     @server.tool()
-    async def send_message(to: str, message: str) -> dict:
+    async def send_message(
+        to: str,
+        message: str,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> dict:
         """Send a one-way notification to a named peer."""
-        return await call("send_message", {"to": to, "message": message})
+        arguments: dict[str, Any] = {"to": to, "message": message}
+        if attachments is not None:
+            arguments["attachments"] = attachments
+        return await call("send_message", arguments)
 
     return server
 
@@ -80,7 +108,9 @@ def register_transport(socket_path: str, credential_path: str) -> socket.socket:
     try:
         connection.settimeout(5)
         connection.connect(socket_path)
-        connection.sendall(json.dumps({"credential": credential, "operation": "ready", "arguments": {}}).encode() + b"\n")
+        connection.sendall(
+            json.dumps({"credential": credential, "operation": "ready", "arguments": {}}).encode() + b"\n"
+        )
         response = b""
         while not response.endswith(b"\n") and len(response) <= MAX_FRAME_BYTES:
             chunk = connection.recv(4096)
