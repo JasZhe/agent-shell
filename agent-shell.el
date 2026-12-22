@@ -1650,6 +1650,7 @@ through to `acp-make-client')."
         (cons :peer-registration nil)
         (cons :peer-turn nil)
         (cons :peer-literal-prompt nil)
+        (cons :review-jobs nil)
         (cons :elicitations nil)
         (cons :available-commands nil)
         (cons :available-modes nil)

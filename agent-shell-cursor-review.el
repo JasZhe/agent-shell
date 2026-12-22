@@ -13,6 +13,23 @@
 (require 'seq)
 (require 'subr-x)
 
+(defvar agent-shell-cursor-review-model nil
+  "Model name used by the Cursor permission reviewer.")
+
+(defvar agent-shell-cursor-review-timeout 15
+  "Maximum time in seconds to wait for a review.")
+
+(defvar agent-shell-cursor-review-launch-function nil
+  "Backend function called with a review snapshot and completion callback.")
+
+(defvar-local agent-shell-cursor-review--subscription nil
+  "Subscription token for the current buffer's review events.")
+
+(declare-function agent-shell--state "agent-shell")
+(declare-function agent-shell-subscribe-to "agent-shell")
+(declare-function agent-shell-unsubscribe "agent-shell")
+(declare-function agent-shell--update-fragment "agent-shell")
+
 (defun agent-shell-cursor-review--extract (params session-id)
   "Extract a review snapshot from PARAMS for SESSION-ID.
 
@@ -50,6 +67,91 @@ entry.  A request with no raw input yields nil."
       (list (cons :command command)
             (cons :description description)
             (cons :tool-call-id (map-elt tool-call 'toolCallId))))))
+
+(defun agent-shell-cursor-review--cancel-all (state)
+  "Cancel outstanding reviews in STATE."
+  (let ((jobs (map-elt state :review-jobs)))
+    (setf (map-elt state :review-jobs) nil)
+    (dolist (entry jobs)
+      (when-let* ((job (map-elt (cdr entry) :job)))
+        (agent-shell-review--cancel job)))))
+
+(defun agent-shell-cursor-review--event (event)
+  "Handle a permission EVENT in the current shell."
+  (let* ((state (agent-shell--state))
+         (data (map-elt event :data))
+         (id (map-elt data :request-id)))
+    (pcase (map-elt event :event)
+      ('permission-request
+       (when-let* (((not (map-elt state :peer-turn)))
+                   ((map-contains-key data :request-id))
+                   ((or (stringp id) (numberp id)))
+                   (snapshot (agent-shell-cursor-review--extract
+                              (map-elt data :acp-params)
+                              (map-nested-elt state '(:session :id)))))
+         (let* ((buffer (current-buffer))
+                (client (map-elt state :client))
+                (session (map-nested-elt state '(:session :id)))
+                (old (map-elt (map-elt state :review-jobs) id))
+                (record (list (cons :job nil)))
+                (payload (append snapshot (list (cons :model agent-shell-cursor-review-model)))))
+           (when-let* ((job (map-elt old :job)))
+             (agent-shell-review--cancel job))
+           (setf (map-elt state :review-jobs)
+                 (cons (cons id record) (map-delete (map-elt state :review-jobs) id)))
+           (map-put! record :job
+                     (agent-shell-review--start
+                      payload agent-shell-cursor-review-launch-function
+                      agent-shell-cursor-review-timeout
+                      (lambda (result)
+                        (when (buffer-live-p buffer)
+                          (with-current-buffer buffer
+                            (when (and (eq state agent-shell--state)
+                                       (eq client (map-elt state :client))
+                                       (equal session (map-nested-elt state '(:session :id)))
+                                       (eq record (map-elt (map-elt state :review-jobs) id))
+                                       (equal id (map-nested-elt
+                                                  state (list :tool-calls
+                                                              (map-elt snapshot :tool-call-id)
+                                                              :permission-request-id))))
+                              (setf (map-elt state :review-jobs)
+                                    (map-delete (map-elt state :review-jobs) id))
+                              (agent-shell--update-fragment
+                               :state state
+                               :block-id (format "review-%s" (map-elt snapshot :tool-call-id))
+                               :body (format "Review: %s — %s"
+                                             (map-elt result :decision)
+                                             (map-elt result :reason))
+                               :expanded t
+                               :above-last-prompt t))))))))))
+      ('permission-response
+       (when-let* ((record (map-elt (map-elt state :review-jobs) id)))
+         (setf (map-elt state :review-jobs) (map-delete (map-elt state :review-jobs) id))
+         (when-let* ((job (map-elt record :job)))
+           (agent-shell-review--cancel job))))
+      ((or 'clean-up 'error 'turn-complete)
+       (agent-shell-cursor-review--cancel-all state)))))
+
+;;;###autoload
+(define-minor-mode agent-shell-cursor-review-mode
+  "Show independent review suggestions for Cursor permission requests."
+  :lighter " Review"
+  (if agent-shell-cursor-review-mode
+      (if (and (derived-mode-p 'agent-shell-mode)
+               (eq (map-nested-elt (agent-shell--state) '(:agent-config :identifier)) 'cursor)
+               (stringp agent-shell-cursor-review-model)
+               (not (string-empty-p agent-shell-cursor-review-model))
+               (functionp agent-shell-cursor-review-launch-function))
+          (setq agent-shell-cursor-review--subscription
+                (agent-shell-subscribe-to :shell-buffer (current-buffer)
+                                          :on-event #'agent-shell-cursor-review--event))
+        (setq agent-shell-cursor-review-mode nil)
+        (user-error "Cursor review needs a Cursor shell, model, and review backend"))
+    (when agent-shell-cursor-review--subscription
+      (agent-shell-unsubscribe :subscription agent-shell-cursor-review--subscription)
+      (setq agent-shell-cursor-review--subscription nil))
+    (when (derived-mode-p 'agent-shell-mode)
+      (agent-shell-cursor-review--cancel-all (agent-shell--state)))))
 
 (provide 'agent-shell-cursor-review)
 ;;; agent-shell-cursor-review.el ends here
