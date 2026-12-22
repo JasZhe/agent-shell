@@ -4691,6 +4691,7 @@ Clears STATE's `:expanded-activity-group'."
              (let ((data (list (cons :request-id (map-elt acp-request 'id))
                                (cons :tool-call-id tool-call-id)
                                (cons :tool-call (map-nested-elt state (list :tool-calls tool-call-id)))
+                               (cons :acp-params (copy-tree (map-elt acp-request 'params) t))
                                (cons :meta (map-nested-elt acp-request '(params _meta))))))
                (agent-shell--emit-event
                 :event 'permission-request
@@ -8147,7 +8148,8 @@ Session events:
   `file-write'            - File written via fs/write_text_file
     :data contains :path, :content and :meta
   `permission-request'    - Permission prompt displayed to user
-    :data contains :request-id, :tool-call-id, :tool-call and :meta
+    :data contains :request-id, :tool-call-id, :tool-call, :acp-params
+    (a copy of the current request parameters) and :meta
   `permission-response'   - Permission response sent
     :data contains :request-id, :tool-call-id, :option-id, :cancelled
   `agent-message-chunk'   - Agent streamed a chunk of message text

@@ -5064,8 +5064,37 @@ so the command must not append a second time."
       (let ((data (map-elt (car received-events) :data)))
         (should (equal (map-elt data :request-id) "req-123"))
         (should (equal (map-elt data :tool-call-id) "tc-456"))
+        (should (equal (map-nested-elt data '(:acp-params toolCall title))
+                       "Run command"))
         (should (equal (map-elt (map-elt data :tool-call) :title)
                        "Run command"))))))
+
+(ert-deftest agent-shell-permission-event-uses-current-request-params-test ()
+  "Permission subscribers receive an independent copy of current parameters."
+  (with-temp-buffer
+    (let* ((agent-shell--state (agent-shell--make-state :buffer (current-buffer)))
+           (params '((sessionId . "session")
+                     (toolCall (toolCallId . "call") (kind . "execute"))))
+           event-params)
+      (agent-shell--save-tool-call agent-shell--state "call"
+                                   '((:raw-input . ((command . "stale")))))
+      (cl-letf (((symbol-function 'agent-shell--state) (lambda () agent-shell--state))
+                ((symbol-function 'agent-shell--update-fragment) #'ignore)
+                ((symbol-function 'agent-shell-jump-to-latest-permission-button-row) #'ignore)
+                ((symbol-function 'agent-shell--make-tool-call-permission-text)
+                 (lambda (&rest _) "permission"))
+                ((symbol-function 'agent-shell-viewport--buffer) #'ignore))
+        (agent-shell-subscribe-to
+         :shell-buffer (current-buffer) :event 'permission-request
+         :on-event (lambda (event)
+                     (setq event-params (map-nested-elt event '(:data :acp-params)))))
+        (agent-shell--on-request
+         :state agent-shell--state
+         :acp-request `((id . 0) (method . "session/request_permission")
+                        (params . ,params)))
+        (should-not (map-nested-elt event-params '(toolCall rawInput)))
+        (setcdr (assq 'kind (map-elt params 'toolCall)) "changed")
+        (should (equal (map-nested-elt event-params '(toolCall kind)) "execute"))))))
 
 (ert-deftest agent-shell-mode-hook-subscriptions-survive-state-init ()
   "Subscriptions registered via `agent-shell-mode-hook' should persist."
