@@ -71,4 +71,5 @@ if __name__ == "__main__":
     parser.add_argument("--socket", required=True)
     parser.add_argument("--credential-file", required=True)
     args = parser.parse_args()
+    request_peer_service(args.socket, args.credential_file, "ready", {})
     make_server(args.socket, args.credential_file).run(transport="stdio")

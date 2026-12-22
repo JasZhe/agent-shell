@@ -3,6 +3,16 @@
 (require 'ert)
 (require 'agent-shell-peers-mcp)
 
+(ert-deftest agent-shell-peers-mcp-config-preserves-existing-servers-test ()
+  "Adding the peer transport preserves and does not mutate CONFIG."
+  (let* ((agent-shell-peers-mcp-python (or (executable-find "python3") "/usr/bin/python3"))
+         (agent-shell-mcp-servers '(((name . "global") (command . "global-command"))))
+         (config '((:identifier . cursor)))
+         (copy (agent-shell-peers-mcp-config config)))
+    (should-not (map-elt config :mcp-servers))
+    (should (equal (map-elt (car (map-elt copy :mcp-servers)) 'name) "global"))
+    (should (equal (map-elt (cadr (map-elt copy :mcp-servers)) 'name) "agent-shell-peers"))))
+
 (ert-deftest agent-shell-peers-mcp-dispatch-enforces-active-reply-test ()
   "A reply without the matching active peer turn is rejected."
   (with-temp-buffer
@@ -59,6 +69,26 @@
         (when (and client (process-live-p client)) (delete-process client))
         (agent-shell-peers-unregister)
         (when endpoint (should-not (file-exists-p (map-elt endpoint :socket))))))))
+
+(ert-deftest agent-shell-peers-mcp-binds-after-registration-test ()
+  "A session-start endpoint becomes usable after the peer registers."
+  (with-temp-buffer
+    (setq major-mode 'agent-shell-mode)
+    (let ((agent-shell--state (agent-shell--make-state :buffer (current-buffer)))
+          (agent-shell-peers--registrations nil)
+          (agent-shell-peers-mcp--endpoint nil))
+      (map-put! agent-shell--state :session '((:id . "s")))
+      (map-put! agent-shell--state :client 'client)
+      (map-put! agent-shell--state :init-finished t)
+      (unwind-protect
+          (progn
+            (agent-shell-peers-mcp-start)
+            (should-not (map-elt agent-shell-peers-mcp--endpoint :peer))
+            (agent-shell-peers-register "test")
+            (should (eq (map-elt agent-shell-peers-mcp--endpoint :peer)
+                        (map-elt agent-shell--state :peer-registration))))
+        (agent-shell-peers-unregister)
+        (agent-shell-peers-mcp-stop)))))
 
 (ert-deftest agent-shell-peers-mcp-sdk-roundtrip-test ()
   "The official MCP client can list peers through the helper and Emacs."

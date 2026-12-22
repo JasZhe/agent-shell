@@ -52,9 +52,9 @@ class PeerTransportTests(unittest.IsolatedAsyncioTestCase):
                             result = await session.call_tool(name, args)
                             self.assertFalse(result.is_error)
                 self.assertEqual([item["operation"] for item in requests],
-                                 ["list_peers", "ask_peer", "reply_peer"])
+                                 ["ready", "list_peers", "ask_peer", "reply_peer"])
                 self.assertTrue(all(item["credential"] == "example-token" for item in requests))
-                self.assertEqual(requests[1]["arguments"], {"to": "reviewer", "message": "hello"})
+                self.assertEqual(requests[2]["arguments"], {"to": "reviewer", "message": "hello"})
             finally:
                 listener.close()
                 await listener.wait_closed()
