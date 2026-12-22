@@ -81,6 +81,7 @@
         (unwind-protect
             (progn
               (agent-shell-cursor-review-mode 1)
+              (agent-shell-cursor-review-mode 1)
               (agent-shell--on-request
                :state agent-shell--state
                :acp-request `((id . 0) (method . "session/request_permission")

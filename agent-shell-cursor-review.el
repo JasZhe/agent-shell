@@ -172,9 +172,10 @@ entry.  A request with no raw input yields nil."
                (stringp agent-shell-cursor-review-model)
                (not (string-empty-p agent-shell-cursor-review-model))
                (functionp agent-shell-cursor-review-launch-function))
-          (setq agent-shell-cursor-review--subscription
-                (agent-shell-subscribe-to :shell-buffer (current-buffer)
-                                          :on-event #'agent-shell-cursor-review--event))
+          (unless agent-shell-cursor-review--subscription
+            (setq agent-shell-cursor-review--subscription
+                  (agent-shell-subscribe-to :shell-buffer (current-buffer)
+                                            :on-event #'agent-shell-cursor-review--event)))
         (setq agent-shell-cursor-review-mode nil)
         (user-error "Cursor review needs a Cursor shell, model, and review backend"))
     (when agent-shell-cursor-review--subscription
