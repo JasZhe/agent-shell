@@ -14,6 +14,9 @@
 (require 'seq)
 (require 'subr-x)
 
+(defvar agent-shell-peers-mcp--endpoint nil
+  "MCP endpoint for the current shell, when available.")
+
 (defvar agent-shell-peers--registrations nil
   "Registered local shell sessions.")
 (defvar agent-shell-peers--exchanges nil
@@ -48,6 +51,23 @@
   "Process EVENT for PEER."
   (pcase (map-elt event :event)
     ((or 'turn-complete 'error)
+     (when-let* ((exchange (map-elt agent-shell--state :peer-turn))
+                 ((eq peer (map-elt exchange :recipient)))
+                 ((eq (map-elt exchange :phase) 'delivered))
+                 ((bound-and-true-p agent-shell-peers-mcp--endpoint))
+                 ((map-elt agent-shell-peers-mcp--endpoint :connected)))
+       (condition-case err
+           (progn
+             (agent-shell-peers--enqueue
+              (map-elt exchange :sender) exchange peer "status"
+              (if (eq (map-elt event :event) 'error)
+                  "The peer turn failed before replying."
+                "The peer finished without replying.")
+              'closed)
+             (map-put! exchange :phase 'reply-queued))
+         (error
+          (agent-shell-peers--close exchange)
+          (message "Peer status delivery failed: %s" (error-message-string err)))))
      (map-put! agent-shell--state :peer-turn nil)
      (unless (eq (map-elt agent-shell--state :peer-registration) peer)
        (when-let* ((token (map-elt peer :subscription)))

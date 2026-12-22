@@ -151,5 +151,25 @@
         (should (eq (map-elt agent-shell--state :peer-turn) exchange))
         (should-not agent-shell-peers--exchanges)))))
 
+(ert-deftest agent-shell-peers-finished-without-reply-test ()
+  "A tool-capable peer that does not reply sends a single terminal status."
+  (with-temp-buffer
+    (setq major-mode 'agent-shell-mode)
+    (let* ((agent-shell--state (agent-shell--make-state :buffer (current-buffer)))
+           (agent-shell-peers-mcp--endpoint '((:connected . t)))
+           (peer '((:alias . "reviewer")))
+           (sender '((:alias . "builder") (:queue . nil)))
+           (exchange `((:id . "q1") (:sender . ,sender) (:recipient . ,peer)
+                       (:phase . delivered)))
+           (agent-shell-peers--registrations (list peer sender))
+           (agent-shell-peers--exchanges (list exchange)))
+      (map-put! agent-shell--state :peer-turn exchange)
+      (agent-shell-peers--event peer '((:event . turn-complete)))
+      (should (eq (map-elt exchange :phase) 'reply-queued))
+      (should (= (length (map-elt sender :queue)) 1))
+      (should-not (map-elt agent-shell--state :peer-turn))
+      (agent-shell-peers--event peer '((:event . turn-complete)))
+      (should (= (length (map-elt sender :queue)) 1)))))
+
 (provide 'agent-shell-peers-tests)
 ;;; agent-shell-peers-tests.el ends here
