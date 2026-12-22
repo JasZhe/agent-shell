@@ -52,14 +52,15 @@ class PeerTransportTests(unittest.IsolatedAsyncioTestCase):
                         await session.initialize()
                         tools = await session.list_tools()
                         self.assertEqual({tool.name for tool in tools.tools},
-                                         {"list_peers", "ask_peer", "reply_peer"})
+                                         {"list_peers", "ask_peer", "reply_peer", "send_message"})
                         for name, args in [("list_peers", {}),
                                            ("ask_peer", {"to": "reviewer", "message": "hello"}),
+                                           ("send_message", {"to": "reviewer", "message": "status"}),
                                            ("reply_peer", {"id": "q1", "message": "done"})]:
                             result = await session.call_tool(name, args)
                             self.assertFalse(result.is_error)
                 self.assertEqual([item["operation"] for item in requests],
-                                 ["ready", "list_peers", "ask_peer", "reply_peer"])
+                                 ["ready", "list_peers", "ask_peer", "send_message", "reply_peer"])
                 self.assertTrue(all(item["credential"] == "example-token" for item in requests))
                 self.assertEqual(requests[2]["arguments"], {"to": "reviewer", "message": "hello"})
             finally:

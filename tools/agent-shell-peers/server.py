@@ -63,6 +63,11 @@ def make_server(socket_path: str, credential_path: str) -> MCPServer:
         """Reply to a question received from another peer."""
         return await call("reply_peer", {"id": id, "message": message})
 
+    @server.tool()
+    async def send_message(to: str, message: str) -> dict:
+        """Send a one-way notification to a named peer."""
+        return await call("send_message", {"to": to, "message": message})
+
     return server
 
 

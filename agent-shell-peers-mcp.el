@@ -65,6 +65,17 @@
          (agent-shell-peers-ask (map-elt arguments 'to) (map-elt arguments 'message))
          (list (cons 'status "queued")
                (cons 'id (map-elt (car agent-shell-peers--exchanges) :id))))
+        ("send_message"
+         (unless (and (= (length arguments) 2)
+                      (stringp (map-elt arguments 'to))
+                      (stringp (map-elt arguments 'message)))
+           (error "Invalid notification"))
+         (unless (agent-shell-peers-mcp--available-p
+                  (agent-shell-peers--find (map-elt peer :root) (map-elt arguments 'to)))
+           (error "Peer transport is unavailable"))
+         (agent-shell-peers-notify (map-elt arguments 'to) (map-elt arguments 'message))
+         (list (cons 'status "queued")
+               (cons 'id (map-elt (car agent-shell-peers--exchanges) :id))))
         ("reply_peer"
          (unless (and (= (length arguments) 2)
                       (stringp (map-elt arguments 'id))

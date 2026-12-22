@@ -74,15 +74,23 @@
               (map-put! agent-shell--state :session `((:id . ,(buffer-name buffer))))))
           (with-current-buffer first (agent-shell-peers-register "first"))
           (with-current-buffer second (agent-shell-peers-register "second"))
-          (with-current-buffer first (agent-shell-peers-ask "second" "Check @file"))
+          (with-current-buffer first
+            (agent-shell-peers-notify "second" "Status")
+            (agent-shell-peers-ask "second" "Check @file"))
           (let ((exchange (car agent-shell-peers--exchanges)))
+            (agent-shell-peers--drain (with-current-buffer second
+                                        (map-elt agent-shell--state :peer-registration)))
+            (should (eq (map-elt exchange :phase) 'queued))
+            (with-current-buffer second
+              (agent-shell-peers--event (map-elt agent-shell--state :peer-registration)
+                                        '((:event . turn-complete))))
             (agent-shell-peers--drain (with-current-buffer second
                                         (map-elt agent-shell--state :peer-registration)))
             (should (eq (map-elt exchange :phase) 'delivered))
             (with-current-buffer second (agent-shell-peers-reply (map-elt exchange :id) "Looks good"))
             (agent-shell-peers--drain (with-current-buffer first
                                         (map-elt agent-shell--state :peer-registration)))
-            (should (= (length deliveries) 2))
+            (should (= (length deliveries) 3))
             (should-not agent-shell-peers--exchanges)))
       (dolist (buffer (list first second))
         (when (buffer-live-p buffer)
