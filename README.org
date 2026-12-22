@@ -1736,6 +1736,59 @@ Alternatively, if you noticed =agent-shell= is missing a feature (or has a bug),
 
 File [[https://github.com/xenodium/agent-shell/issues][in agent-shell]], but please try to provide details, so I can determine whether =agent-shell= or the agent itself needs work. Traffic data would be very useful here. Provide a screenshot or a .traffic file if you think it'll help. See [[https://github.com/xenodium/agent-shell?tab=readme-ov-file#how-do-i-viewget-agent-client-protocol-traffic][how to get ACP traffic]].
 
+* Cursor Command Review (Experimental)
+
+Cursor command review is off by default and implemented in =agent-shell-review.el= and =agent-shell-cursor-review.el=. It evaluates Cursor =session/request_permission= shell commands using an independent reviewer backend while keeping native permission buttons active.
+
+#+begin_src emacs-lisp
+(require 'agent-shell-cursor-review)
+(setq agent-shell-cursor-review-model "MODEL-ID"
+      agent-shell-cursor-review-policy 'suggest
+      agent-shell-cursor-review-timeout 15
+      agent-shell-cursor-review-instructions "Ask me before installing dependencies."
+      agent-shell-cursor-review-projects
+      '(("/absolute/path/to/project"
+         (:policy . conservative)
+         (:allowed-commands . ("pwd")))))
+;; Enable per Cursor buffer with M-x agent-shell-cursor-review-mode.
+#+end_src
+
+Policies:
+- =suggest= (default): displays a recommendation alongside the native permission buttons and never sends ACP responses.
+- =shadow=: hides reviewer output until after you answer, then records prediction vs. human agreement metrics.
+- =conservative=: may apply =allow_once= only for exact configured commands (or opted-in =pwd-query= category) and =reject_once= for clear denials when the option kind is unique.
+- =autonomous=: additionally allows explicitly granted command families (currently =line-count= for a single regular non-sensitive file under =:allowed-source-dirs=).
+
+Hard exclusions (including =kubectl=, compound shell syntax, redirects, substitutions, and wrapper commands), suspected secrets, peer turns, and reviewer doubts (=manual=, timeout, or error) always leave the native buttons in control. Automatic review adds latency and model usage.
+
+Commands:
+- =M-x agent-shell-cursor-review-mode=: enable or disable review in the current Cursor shell.
+- =M-x agent-shell-review-history=: inspect the last 20 review outcomes and shadow comparison stats.
+- =M-x agent-shell-review-stop-all=: revoke sending authority across all buffers, cancel active jobs/shadow comparisons/warm clients, and disable review modes without dismissing pending prompts.
+
+Note: launching the real Cursor CLI reviewer remains gated behind =agent-shell-cursor-review-allow-unverified-cli= (default =nil=) until CLI tool isolation is verified for your installed version. ACP currently decodes both JSON =false= and =null= as =nil=, so unverified =is_background= values remain manual for automatic policies.
+
+* Peer Messaging (Experimental)
+
+Peer messaging is off by default and implemented in =agent-shell-peers.el=, =agent-shell-peers-mcp.el=, =agent-shell-peers-list.el=, and the optional stdio MCP helper in [[file:tools/agent-shell-peers/README.md][tools/agent-shell-peers/README.md]].
+
+It routes literal text messages between explicitly enrolled local top-level shell sessions within the same canonical project root (or an explicitly configured named group in =agent-shell-peers-groups=). Drafts, busy turns, and pending permissions block delivery without touching unsent input. Peer turns always bypass automatic permission responders and review automation.
+
+Supported modes:
+- =ask_peer(to, message, mode="ask"|"review"|"discuss", attachments=...)=
+- =reply_peer(id, message, continue_discussion=false, step=...)=
+- =send_message(to, message, attachments=...)=
+
+Commands:
+- =M-x agent-shell-peers-register= / =M-x agent-shell-peers-unregister=
+- =M-x agent-shell-peers-start=: start a shell with the optional MCP transport attached (requires =agent-shell-peers-mcp-python=).
+- =M-x agent-shell-peers-ask=, =M-x agent-shell-peers-notify=, =M-x agent-shell-peers-reply=
+- =M-x agent-shell-peers-attach-selection=: preview a region and create a one-use attachment handle.
+- =M-x agent-shell-peers-status= / =M-x agent-shell-peers-resume=
+- =M-x agent-shell-peers-list=: peer dashboard showing scope, status, queue, exchange, deadline, last failure, and the latest 50 metadata-only exchange records (=RET= visit, =n= notify, =r= resume, =c= cancel, =g= refresh).
+
+Disable peer messaging for a session with =M-x agent-shell-peers-unregister= (which also stops its MCP endpoint and removes socket/credential files). Live end-to-end verification between Codex and Claude Code sessions has not yet been completed.
+
 * Contributing
 
 See [[file:CONTRIBUTING.org][CONTRIBUTING.org]].
