@@ -66,10 +66,35 @@ def make_server(socket_path: str, credential_path: str) -> MCPServer:
     return server
 
 
+def register_transport(socket_path: str, credential_path: str) -> socket.socket:
+    """Hold an authenticated connection while this transport is running."""
+    credential = Path(credential_path).read_text(encoding="utf-8").strip()
+    if not credential or len(credential) > 256:
+        raise ValueError("Invalid peer service credential")
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        connection.settimeout(5)
+        connection.connect(socket_path)
+        connection.sendall(json.dumps({"credential": credential, "operation": "ready", "arguments": {}}).encode() + b"\n")
+        response = b""
+        while not response.endswith(b"\n") and len(response) <= MAX_FRAME_BYTES:
+            chunk = connection.recv(4096)
+            if not chunk:
+                raise ValueError("Peer service closed registration")
+            response += chunk
+        if len(response) > MAX_FRAME_BYTES or json.loads(response).get("status") != "ready":
+            raise ValueError("Peer service rejected registration")
+        connection.settimeout(None)
+        return connection
+    except BaseException:
+        connection.close()
+        raise
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
     parser.add_argument("--credential-file", required=True)
     args = parser.parse_args()
-    request_peer_service(args.socket, args.credential_file, "ready", {})
-    make_server(args.socket, args.credential_file).run(transport="stdio")
+    with register_transport(args.socket, args.credential_file):
+        make_server(args.socket, args.credential_file).run(transport="stdio")

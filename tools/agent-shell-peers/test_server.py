@@ -29,6 +29,13 @@ class PeerTransportTests(unittest.IsolatedAsyncioTestCase):
             async def handle(reader, writer):
                 request = json.loads(await reader.readline())
                 requests.append(request)
+                if request["operation"] == "ready":
+                    writer.write(b'{"status":"ready"}\n')
+                    await writer.drain()
+                    await reader.read()
+                    writer.close()
+                    await writer.wait_closed()
+                    return
                 writer.write(json.dumps({"status": "queued", "id": "q1"}).encode() + b"\n")
                 await writer.drain()
                 writer.close()

@@ -80,6 +80,7 @@
   "Collect and handle a bounded request CHUNK on PROCESS."
   (let ((data (concat (or (process-get process :data) "") chunk)))
     (cond
+     ((process-get process :registered) (delete-process process))
      ((> (string-bytes data) 65536) (delete-process process))
      ((string-search "\n" data)
       (let ((response
@@ -98,12 +99,19 @@
                    (if (equal (map-elt request 'operation) "ready")
                        (progn
                          (unless (null (map-elt request 'arguments)) (error "Invalid request"))
+                         (when (process-live-p (map-elt endpoint :ready-client))
+                           (error "Peer transport is already connected"))
+                         (process-put process :registered t)
+                         (map-put! endpoint :ready-client process)
                          (map-put! endpoint :connected t)
+                         (when-let* ((timer (process-get process :timeout)))
+                           (cancel-timer timer))
                          '((status . "ready")))
                      (agent-shell-peers-mcp--dispatch (map-elt endpoint :peer) request)))
                (error '((error . "Peer request rejected"))))))
         (process-send-string process (concat (json-serialize response) "\n"))
-        (delete-process process)))
+        (unless (process-get process :registered)
+          (delete-process process))))
      (t (process-put process :data data)))))
 
 (defun agent-shell-peers-mcp--accept (server client _message)
@@ -119,7 +127,11 @@
   (set-process-sentinel client
                         (lambda (connection _event)
                           (when-let* ((timer (process-get connection :timeout)))
-                            (cancel-timer timer))))
+                            (cancel-timer timer))
+                          (when-let* ((endpoint (process-get connection :endpoint))
+                                      ((eq connection (map-elt endpoint :ready-client))))
+                            (map-put! endpoint :connected nil)
+                            (map-put! endpoint :ready-client nil))))
   (map-put! (process-get server :endpoint) :clients
             (cons client (seq-filter #'process-live-p
                                      (map-elt (process-get server :endpoint) :clients))))
@@ -168,7 +180,8 @@ Return an alist with `:socket' and `:credential-file' paths."
            (endpoint (list (cons :peer peer) (cons :directory directory)
                            (cons :socket socket) (cons :credential credential)
                            (cons :credential-file credential-file) (cons :server nil)
-                           (cons :clients nil) (cons :connected nil))))
+                           (cons :clients nil) (cons :connected nil)
+                           (cons :ready-client nil))))
       (condition-case err
           (progn
             (set-file-modes directory #o700)

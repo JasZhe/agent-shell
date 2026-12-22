@@ -133,13 +133,23 @@
                                    "   await s.initialize()\n"
                                    "   result=await s.call_tool('list_peers',{})\n"
                                    "   assert not result.is_error, result\n"
+                                   "   await asyncio.sleep(0.2)\n"
                                    "asyncio.run(main())\n")
                            (expand-file-name "tools/agent-shell-peers/server.py" default-directory)
                            (map-elt endpoint :socket) (map-elt endpoint :credential-file))))
               (let ((deadline (+ (float-time) 10)))
+                (while (and (process-live-p process)
+                            (not (map-elt agent-shell-peers-mcp--endpoint :connected))
+                            (< (float-time) deadline))
+                  (accept-process-output nil 0.05))
+                (should (map-elt agent-shell-peers-mcp--endpoint :connected))
                 (while (and (process-live-p process) (< (float-time) deadline))
+                  (accept-process-output nil 0.05))
+                (while (and (map-elt agent-shell-peers-mcp--endpoint :connected)
+                            (< (float-time) deadline))
                   (accept-process-output nil 0.05)))
               (should-not (process-live-p process))
+              (should-not (map-elt agent-shell-peers-mcp--endpoint :connected))
               (unless (zerop (process-exit-status process))
                 (error "MCP client failed: %s" (with-current-buffer output (buffer-string)))))
           (when (and process (process-live-p process)) (delete-process process))
