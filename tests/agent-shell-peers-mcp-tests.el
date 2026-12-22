@@ -60,5 +60,52 @@
         (agent-shell-peers-unregister)
         (when endpoint (should-not (file-exists-p (map-elt endpoint :socket))))))))
 
+(ert-deftest agent-shell-peers-mcp-sdk-roundtrip-test ()
+  "The official MCP client can list peers through the helper and Emacs."
+  (let ((python (getenv "AGENT_SHELL_MCP_PYTHON")))
+    (skip-unless (and python (file-executable-p python)))
+    (with-temp-buffer
+      (setq major-mode 'agent-shell-mode)
+      (let* ((agent-shell--state (agent-shell--make-state :buffer (current-buffer)))
+             (agent-shell-peers--registrations nil)
+             (agent-shell-peers--exchanges nil)
+             (agent-shell-peers-mcp--endpoint nil)
+             (output (generate-new-buffer " *peer-mcp-test*"))
+             endpoint process)
+        (map-put! agent-shell--state :session '((:id . "s")))
+        (map-put! agent-shell--state :client 'client)
+        (map-put! agent-shell--state :init-finished t)
+        (unwind-protect
+            (progn
+              (agent-shell-peers-register "test")
+              (setq endpoint (agent-shell-peers-mcp-start))
+              (setq process
+                    (make-process
+                     :name "peer-mcp-test" :buffer output :noquery t
+                     :command
+                     (list python "-c"
+                           (concat "import asyncio,sys\n"
+                                   "from mcp import ClientSession,StdioServerParameters\n"
+                                   "from mcp.client.stdio import stdio_client\n"
+                                   "async def main():\n"
+                                   " p=StdioServerParameters(command=sys.executable,args=[sys.argv[1],'--socket',sys.argv[2],'--credential-file',sys.argv[3]])\n"
+                                   " async with stdio_client(p) as (r,w):\n"
+                                   "  async with ClientSession(r,w) as s:\n"
+                                   "   await s.initialize()\n"
+                                   "   result=await s.call_tool('list_peers',{})\n"
+                                   "   assert not result.is_error, result\n"
+                                   "asyncio.run(main())\n")
+                           (expand-file-name "tools/agent-shell-peers/server.py" default-directory)
+                           (map-elt endpoint :socket) (map-elt endpoint :credential-file))))
+              (let ((deadline (+ (float-time) 10)))
+                (while (and (process-live-p process) (< (float-time) deadline))
+                  (accept-process-output nil 0.05)))
+              (should-not (process-live-p process))
+              (unless (zerop (process-exit-status process))
+                (error "MCP client failed: %s" (with-current-buffer output (buffer-string)))))
+          (when (and process (process-live-p process)) (delete-process process))
+          (agent-shell-peers-unregister)
+          (kill-buffer output))))))
+
 (provide 'agent-shell-peers-mcp-tests)
 ;;; agent-shell-peers-mcp-tests.el ends here
