@@ -16,6 +16,15 @@ Run the transport tests with:
 .venv/bin/python -m unittest discover -p 'test_*.py'
 ```
 
-The Emacs socket service and session configuration are still under
-development. The helper requires a socket path and a credential file
-created by that service.
+Configure the Python interpreter in Emacs and start an opted-in session:
+
+```elisp
+(require 'agent-shell-peers-mcp)
+(setq agent-shell-peers-mcp-python "/absolute/path/to/.venv/bin/python")
+;; Run M-x agent-shell-peers-start and provide a unique peer name.
+```
+
+Start another opted-in session in the same project to exchange questions.
+The helper receives its socket and credential-file paths from Agent Shell.
+The implementation is still under development. Live Codex-to-Claude
+communication and recovery when a helper exits have not yet been verified.

@@ -3,6 +3,15 @@
 (require 'ert)
 (require 'agent-shell-peers-mcp)
 
+(defun agent-shell-peers-mcp-tests--start ()
+  "Start an endpoint, skipping when the sandbox prohibits local sockets."
+  (condition-case err
+      (agent-shell-peers-mcp-start)
+    (file-error
+     (if (string-match-p "Operation not permitted" (error-message-string err))
+         (ert-skip "Sandbox prohibits local socket binding")
+       (signal (car err) (cdr err))))))
+
 (ert-deftest agent-shell-peers-mcp-config-preserves-existing-servers-test ()
   "Adding the peer transport preserves and does not mutate CONFIG."
   (let* ((agent-shell-peers-mcp-python (or (executable-find "python3") "/usr/bin/python3"))
@@ -40,7 +49,7 @@
       (unwind-protect
           (progn
             (agent-shell-peers-register "test")
-            (setq endpoint (agent-shell-peers-mcp-start))
+            (setq endpoint (agent-shell-peers-mcp-tests--start))
             (setq client (make-network-process
                           :name "peer-test" :family 'local :service (map-elt endpoint :socket)
                           :noquery t :filter (lambda (_process chunk)
@@ -82,7 +91,7 @@
       (map-put! agent-shell--state :init-finished t)
       (unwind-protect
           (progn
-            (agent-shell-peers-mcp-start)
+            (agent-shell-peers-mcp-tests--start)
             (should-not (map-elt agent-shell-peers-mcp--endpoint :peer))
             (agent-shell-peers-register "test")
             (should (eq (map-elt agent-shell-peers-mcp--endpoint :peer)
@@ -108,7 +117,7 @@
         (unwind-protect
             (progn
               (agent-shell-peers-register "test")
-              (setq endpoint (agent-shell-peers-mcp-start))
+              (setq endpoint (agent-shell-peers-mcp-tests--start))
               (setq process
                     (make-process
                      :name "peer-mcp-test" :buffer output :noquery t
